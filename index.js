@@ -1696,7 +1696,9 @@ app.patch("/api/devices/:name/auto-connect", requireOwner((req) => req.params.na
 });
 
 app.get("/ping", (req, res) => res.send("pong"));
-app.get("/health", (req, res) => res.json({ status: "ok", time: new Date().toISOString() }));
+app.get("/health", (req, res) =>
+  res.json({ status: "ok", version: (process.env.RENDER_GIT_COMMIT || "local").slice(0, 7), time: new Date().toISOString() })
+);
 
 // Keep-alive chống ngủ đông (Render Free Tier sẽ ngủ sau 15 phút không có request)
 const RENDER_APP_URL = process.env.RENDER_EXTERNAL_URL || "https://server-mcp-xiaozhi-dz.onrender.com";
