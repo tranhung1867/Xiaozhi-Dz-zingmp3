@@ -1,3 +1,4 @@
+const { readDigits, readNumber } = require("./numbers");
 const fetch = require("node-fetch");
 const lunar = require("./lunar");
 
@@ -444,7 +445,8 @@ async function getCryptoPrice(symbol = "BTC") {
     const price = Number(json && json.data && json.data.amount);
     if (price > 0) {
       const usd = price.toLocaleString("en-US", { maximumFractionDigits: price < 1 ? 6 : 2 });
-      return { dong: sym, giaUSD: `${usd} USD`, nguon: "Coinbase", message: `Giá ${sym} hiện khoảng ${usd} đô la Mỹ.` };
+      const spoken = price >= 100 ? `${readNumber(Math.round(price))} đô la Mỹ` : `${usd} đô la Mỹ`;
+      return { dong: sym, gia: spoken, nguon: "Coinbase", message: `Giá ${sym} hiện khoảng ${spoken}.` };
     }
   } catch (err) {
     console.warn("[Crypto] Error:", err.message);
@@ -455,6 +457,28 @@ async function getCryptoPrice(symbol = "BTC") {
 /**
  * 9. Tra cứu kết quả xổ số kiến thiết 3 miền (Miền Bắc XSMB, Miền Nam XSMN, Miền Trung XSMT)
  */
+// Chuyển bảng kết quả thành chữ tiếng Việt, tách riêng giải đặc biệt
+function spokenLottery(text) {
+  const names = { 1: "Giải nhất", 2: "Giải nhì", 3: "Giải ba", 4: "Giải tư", 5: "Giải năm", 6: "Giải sáu", 7: "Giải bảy", 8: "Giải tám" };
+  const special = [], others = [];
+  let province = "";
+  // Nguồn miền Nam, miền Trung dính giải 7 và 8 trên một dòng: "7: 7948: 16"
+  for (const line of text.replace(/7: (\d{3})8: /g, "7: $1\n8: ").split("\n")) {
+    const header = /^\s*\[(.+?)\]/.exec(line);
+    if (header) {
+      province = header[1];
+      continue;
+    }
+    const prize = /^\s*(ĐB|[1-8]):\s*(.+)$/.exec(line);
+    if (!prize) continue;
+    const numbers = prize[2].split("-").map((n) => readDigits(n)).filter(Boolean).join("; ");
+    const prefix = province ? `${province}. ` : "";
+    if (prize[1] === "ĐB") special.push(`${prefix}Giải đặc biệt: ${numbers}.`);
+    else others.push(`${prefix}${names[prize[1]]}: ${numbers}.`);
+  }
+  return { giaiDacBiet: special.join(" "), cacGiaiKhac: others };
+}
+
 async function getLotteryResult(region = "mb") {
   const reg = String(region || "mb").toLowerCase();
   const key = /mt|trung|đà nẵng|huế|khánh hòa/.test(reg) ? "mt" : /mn|nam|hcm|sài gòn|sai gon/.test(reg) && !/nam định/.test(reg) ? "mn" : "mb";
@@ -468,11 +492,12 @@ async function getLotteryResult(region = "mb") {
     const res = await fetch(`https://xskt.com.vn/rss-feed/${slug}.rss`, { headers: { "User-Agent": "Mozilla/5.0" }, timeout: 7000 });
     const item = /<item>\s*<title>([\s\S]*?)<\/title>\s*<description>([\s\S]*?)<\/description>/.exec(await res.text());
     if (item) {
+      const day = /(\d{1,2})\/(\d{1,2})/.exec(item[1]);
       return {
         daiXoSo: `Xổ số kiến thiết ${ten}`,
-        tieuDe: stripCdata(item[1]),
-        ketQuaChiTiet: stripCdata(item[2]).replace(/[ \t]+\n/g, "\n"),
-        chuThich: "ĐB là giải đặc biệt, các số 1 đến 7 là thứ tự giải. Đọc giải đặc biệt trước; người dùng hỏi thêm mới đọc các giải khác.",
+        ngayQuay: day ? `ngày ${readNumber(day[1])} tháng ${readNumber(day[2])}` : "kỳ gần nhất",
+        ...spokenLottery(stripCdata(item[2])),
+        chuThich: "Trả lời hoàn toàn bằng tiếng Việt. Đọc NGUYÊN VĂN các chữ số đã viết bằng chữ, không đổi lại thành số. Chỉ đọc giải đặc biệt, người dùng hỏi thêm mới đọc các giải khác.",
         nguon: "xskt.com.vn",
       };
     }

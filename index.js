@@ -12,6 +12,7 @@ const fs = require("fs");
 const WebSocket = require("ws");
 const crypto = require("crypto");
 const { MongoClient } = require("mongodb");
+const { speakMoney } = require("./numbers");
 const zing = require("./zingmp3");
 const extraTools = require("./tools");
 const youtube = require("./youtube");
@@ -988,15 +989,15 @@ async function handleToolCall(name, args = {}, deviceName = "") {
   }
 
   if (name === "get_gold_price") {
-    return await extraTools.getGoldPrice(args.type);
+    return speakMoney(await extraTools.getGoldPrice(args.type));
   }
 
   if (name === "get_gasoline_price") {
-    return await extraTools.getGasolinePrice();
+    return speakMoney(await extraTools.getGasolinePrice());
   }
 
   if (name === "get_exchange_rate") {
-    return await extraTools.getExchangeRate(args.currency);
+    return speakMoney(await extraTools.getExchangeRate(args.currency));
   }
 
   if (name === "get_crypto_price") {
