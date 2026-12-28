@@ -172,8 +172,10 @@ async function getLyrics(encodeId) {
         return data.data.sentences
           .map((item) => {
             const text = (item.words || []).map((w) => w.data).join(" ");
-            const min = Math.floor(item.startTime / 60000);
-            const sec = ((item.startTime % 60000) / 1000).toFixed(2);
+            // Zing đặt mốc thời gian ở từng chữ, không phải ở cả câu
+            const start = item.startTime ?? item.words?.[0]?.startTime ?? 0;
+            const min = Math.floor(start / 60000);
+            const sec = ((start % 60000) / 1000).toFixed(2);
             return `[${String(min).padStart(2, "0")}:${String(sec).padStart(5, "0")}]${text}`;
           })
           .join("\n");
