@@ -872,6 +872,25 @@ const FREE_MCP_TOOLS = MCP_TOOLS.filter((t) => FREE_TOOL_NAMES.includes(t.name))
 // Gói PRO bao gồm TẤT CẢ các tính năng của gói Tiêu Chuẩn + Các tính năng Pro đặc biệt (Giá ngoại tệ, Giá xăng, Xổ số, Tin tức, Zing MP3, YouTube, Đài FM, Crypto, 10 Gia sư, AI Coding, Luật, Bài tập...)
 const PRO_MCP_TOOLS = MCP_TOOLS;
 
+// ─── Tìm bài phát được: Zing trước, không thấy thì nhờ YouTube đoán đúng tên bài ───
+async function findSongs(query, limit = 5) {
+  const songs = await zing.searchSongs(query, limit);
+  if (songs.length || songs.failed) return songs;
+
+  const [video] = await youtube.searchYouTube(query, 1);
+  if (!video) return songs;
+  const title = video.title.split("|")[0].replace(/[([].*?[)\]]/g, "").replace(/official|music video|lyrics?|mv/gi, "").trim();
+  if (!title) return songs;
+  console.log(`[Music] Zing không có "${query}", tìm lại theo tên YouTube gợi ý: "${title}"`);
+  return zing.searchSongs(title, limit);
+}
+
+function musicNotFound(query, songs) {
+  return songs.failed
+    ? `Đang không kết nối được kho nhạc. Hãy báo người dùng thử lại sau ít phút.`
+    : `Không tìm thấy bài "${query}" trong kho nhạc. Hãy hỏi lại người dùng tên bài hoặc ca sĩ.`;
+}
+
 // ─── Xử lý các lệnh gọi MCP Tool ─────────────────────────────────────────
 async function handleToolCall(name, args = {}, deviceName = "") {
   console.log(`[tool_call] 🛠️ [${deviceName || "General"}] Thực thi: ${name} với args:`, JSON.stringify(args));
@@ -879,29 +898,13 @@ async function handleToolCall(name, args = {}, deviceName = "") {
   if (name === "search_music") {
     const q = args.query || args.q || args.song || "";
     const limit = args.limit || 5;
-    const songs = await zing.searchSongs(q, limit);
-    if (songs && songs.length > 0) {
-      const top = songs[0];
-      return {
-        nguon: "Zing MP3",
-        message: `Tìm thấy bài "${top.title}" của ${top.artist}. Để phát nhạc trực tiếp ra loa thiết bị, bạn hãy gọi công cụ phần cứng 'self.music.play_song' với song_name="${top.title}", artist_name="${top.artist}".`,
-        songs,
-      };
-    }
-    // Fallback nhanh sang YouTube nếu Zing MP3 không thấy
-    console.log(`[Music] Zing MP3 không có "${q}", thử tìm nhanh trên YouTube...`);
-    const ytSongs = await youtube.searchYouTube(q, limit);
+    const songs = await findSongs(q, limit);
+    if (!songs.length) return { message: musicNotFound(q, songs), songs: [] };
+    const top = songs[0];
     return {
-      nguon: "YouTube",
-      message: ytSongs.length
-        ? `Đã tìm thấy bài "${ytSongs[0].title}" trên YouTube. Để phát nhạc trực tiếp ra loa, hãy gọi công cụ phần cứng 'self.music.play_song' với song_name="${ytSongs[0].title}".`
-        : `Không tìm thấy bài hát cho "${q}".`,
-      songs: ytSongs.map((v) => ({
-        encodeId: v.videoId,
-        title: v.title,
-        artist: v.author,
-        duration: v.lengthSeconds,
-      })),
+      nguon: "Zing MP3",
+      message: `Tìm thấy bài "${top.title}" của ${top.artist}. Để phát nhạc trực tiếp ra loa thiết bị, bạn hãy gọi công cụ phần cứng 'self.music.play_song' với song_name="${top.title}", artist_name="${top.artist}".`,
+      songs,
     };
   }
 
@@ -1133,42 +1136,15 @@ async function handleToolCall(name, args = {}, deviceName = "") {
     const q = args.query || args.q || args.song || "";
     console.log(`[Music] 🎵 Đang xử lý tra cứu/phát bài: "${q}"`);
 
-    // Luôn ưu tiên tìm kiếm trên Zing MP3 trước để lấy định dạng MP3 chuẩn tương thích với phần cứng ESP32
-    try {
-      const zingSongs = await zing.searchSongs(q, 3);
-      if (zingSongs && zingSongs.length > 0) {
-        const top = zingSongs[0];
-        console.log(`[Music] ✅ Đã tìm thấy trên Zing MP3: "${top.title}" - ${top.artist}`);
-        return {
-          success: true,
-          title: top.title,
-          artist: top.artist,
-          message: `Đã tìm thấy bài "${top.title}" của ${top.artist}. Để phát bài này ra loa thiết bị, bạn hãy gọi ngay công cụ phần cứng 'self.music.play_song' với song_name="${top.title}", artist_name="${top.artist}".`,
-        };
-      }
-    } catch (zingErr) {
-      console.warn("[Music] Lỗi tìm Zing MP3:", zingErr.message);
-    }
-
-    // Nếu không thấy trên Zing MP3, thử tìm nhanh trên YouTube
-    try {
-      const ytResults = await youtube.searchYouTube(q, 1);
-      if (ytResults && ytResults.length > 0) {
-        const topVideo = ytResults[0];
-        return {
-          success: true,
-          title: topVideo.title,
-          artist: topVideo.author,
-          message: `Đã tìm thấy bài "${topVideo.title}". Để phát nhạc ra loa, bạn hãy gọi công cụ phần cứng 'self.music.play_song' với song_name="${topVideo.title}".`,
-        };
-      }
-    } catch (ytErr) {
-      console.warn("[Music] Lỗi tìm YouTube:", ytErr.message);
-    }
-
+    const songs = await findSongs(q, 3);
+    if (!songs.length) return { success: false, message: musicNotFound(q, songs) };
+    const top = songs[0];
+    console.log(`[Music] ✅ Đã tìm thấy trên Zing MP3: "${top.title}" - ${top.artist}`);
     return {
-      success: false,
-      message: `Không tìm thấy bài hát "${q}". Hãy thử lại với tên bài hát rõ ràng hơn.`,
+      success: true,
+      title: top.title,
+      artist: top.artist,
+      message: `Đã tìm thấy bài "${top.title}" của ${top.artist}. Để phát bài này ra loa thiết bị, bạn hãy gọi ngay công cụ phần cứng 'self.music.play_song' với song_name="${top.title}", artist_name="${top.artist}".`,
     };
   }
 
@@ -1385,13 +1361,13 @@ app.get("/stream_pcm", limitMusic, async (req, res) => {
   }
 
   try {
-    let results = await zing.searchSongs(searchQuery, 5);
+    let results = await findSongs(searchQuery, 5);
 
     // Nếu không thấy bài, thử làm sạch tiền tố câu nói (ví dụ: "phát bài", "mở nhạc")
     if (!results || results.length === 0) {
       const cleaned = searchQuery.replace(/^(phát|mở|nghe|bài hát|bài|nhạc)\s+/i, "").trim();
       if (cleaned && cleaned !== searchQuery) {
-        results = await zing.searchSongs(cleaned, 5);
+        results = await findSongs(cleaned, 5);
       }
     }
 
@@ -1420,7 +1396,7 @@ app.get("/stream_pcm", limitMusic, async (req, res) => {
     }
 
     if (!playableSong) {
-      playableSong = results[0];
+      return res.status(404).json({ error: "Bài này không có bản phát miễn phí (VIP)" });
     }
 
     const responsePayload = {

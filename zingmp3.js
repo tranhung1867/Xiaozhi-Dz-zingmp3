@@ -59,7 +59,7 @@ async function zingRequest(path, params = {}, hashStr = "") {
   });
 
   const url = `${ZING_URL}${path}?${queryParams.toString()}`;
-  const res = await fetch(url, {
+  const options = {
     headers: {
       "User-Agent":
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -67,9 +67,19 @@ async function zingRequest(path, params = {}, hashStr = "") {
       "X-Real-IP": "113.161.72.10",
       Cookie: sessionCookies,
     },
-    timeout: 5000,
-  });
-  return await res.json();
+    timeout: 4000,
+  };
+
+  // Zing đôi khi rớt kết nối từ máy chủ nước ngoài: thử lại tối đa 3 lần
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const res = await fetch(url, options);
+      return await res.json();
+    } catch (err) {
+      if (attempt >= 3) throw new Error(`Không kết nối được Zing sau 3 lần: ${err.code || err.type || "lỗi mạng"}`);
+      await new Promise((resolve) => setTimeout(resolve, 300 * attempt));
+    }
+  }
 }
 
 async function searchSongs(keyword, limit = 5) {
@@ -97,6 +107,8 @@ async function searchSongs(keyword, limit = 5) {
     }
   } catch (err) {
     console.error("[ZingMP3] Search error:", err.message);
+    // Đánh dấu để phân biệt "lỗi mạng" với "không có bài"
+    return Object.assign([], { failed: true });
   }
   return [];
 }
